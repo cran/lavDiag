@@ -1,12 +1,12 @@
 Package: lavDiag
 Title: Latent Variable Models Diagnostics
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: 
     person("Karel", "Rečka", , "reckak@mail.muni.cz", role = c("aut", "cre"))
 Description: Diagnostics and visualization tools for latent variable models
     fitted with 'lavaan' (Rosseel, 2012 <doi:10.18637/jss.v048.i02>).
-    The package provides fast, parallel-safe factor-score prediction
-    (lavPredict_parallel()), data augmentation with model predictions,
+    The package provides tidy, parallel-safe factor-score prediction
+    (factor_scores()), data augmentation with model predictions,
     residuals, delta-method standard errors and confidence intervals
     (augment()), and model-based latent grids for continuous, ordinal, or
     mixed indicators (prepare()). It offers item-level empirical versus
@@ -26,16 +26,17 @@ URL: https://github.com/reckak/lavDiag
 BugReports: https://github.com/reckak/lavDiag/issues
 Encoding: UTF-8
 Language: en-US
-RoxygenNote: 7.3.3
 Depends: R (>= 4.1.0)
 Imports: corrplot (>= 0.90), dplyr, furrr, future, future.apply,
-        ggplot2, ggrepel, igraph, lavaan, mgcv, purrr, rlang, stringr,
-        tibble, tidyselect, tidyr, vctrs, visNetwork, withr
-Suggests: spelling, testthat (>= 3.0.0)
+        ggplot2, ggrepel, igraph, lavaan, mgcv, parallel, parallelly,
+        purrr, rlang, stringr, tibble, tidyselect, tidyr, vctrs,
+        visNetwork, withr
+Suggests: spelling, testthat (>= 3.1.7)
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.2
 NeedsCompilation: no
-Packaged: 2025-12-28 18:11:32 UTC; ddrea
+Packaged: 2026-12-16 18:19:23 UTC; ddrea
 Author: Karel Rečka [aut, cre]
 Maintainer: Karel Rečka <reckak@mail.muni.cz>
 Repository: CRAN
-Date/Publication: 2026-01-17 11:50:08 UTC
+Date/Publication: 2026-12-17 16:40:53 UTC

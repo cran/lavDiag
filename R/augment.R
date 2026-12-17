@@ -19,21 +19,29 @@
 #' The function reuses optional inputs:
 #' \itemize{
 #'   \item \code{data}: precomputed factor scores (and optional FS SEs) as returned
-#'         by \code{\link{lavPredict_parallel}()} to avoid duplicate work.
+#'         by \code{\link{factor_scores}()} to avoid duplicate work.
 #'   \item \code{info}: model metadata from \code{\link{model_info}()}.
 #' }
+#' Ordinal indicators are reported on the numeric codes of the data the model
+#' was fitted to: for an item coded 0, 1, 2, the observed column, the expected
+#' score \code{yhat} = E(Y | factor scores) = sum of code times category
+#' probability, its CI and the residual are all on the 0-2 scale. Items whose
+#' categories have non-numeric labels are numbered 1, ..., K. The values used
+#' are in \code{model_info(fit)$ov_ordinal_scores}.
+#'
 #' Column naming is controlled by prefix arguments. For ordinal probabilities,
-#' names follow the pattern \code{<prefix_pr><category><sep><item>}, e.g.
-#' \code{".pr_3__A1"} for category 3 of item \code{A1} when \code{sep = "__"}.
+#' names follow the pattern \code{<prefix_pr><category><sep><item>}, with the
+#' category value made syntactically valid by \code{make.names()}, e.g.
+#' \code{".pr_X3__A1"} for category 3 of item \code{A1} when \code{sep = "__"}.
 #' The final column order can be arranged either "by type" (all observed, then
 #' all \code{y*}, all \code{yhat}, CIs, SEs, residuals, then probabilities) or
 #' "by item" (grouping each item's block together) via \code{col_layout}.
 #'
 #' @param fit A fitted \code{lavaan} model object.
-#' @param data Optional factor-score output to reuse. Either a \code{data.frame}
-#'   (single-group) or a \code{list} of \code{data.frame}s (per group) as returned
-#'   by \code{\link{lavPredict_parallel}()}. If \code{NULL}, it is computed once
-#'   and reused internally.
+#' @param data Optional factor-score output to reuse: the tibble returned by
+#'   \code{\link{factor_scores}()}. A \code{list} of \code{data.frame}s per
+#'   group, as returned by \code{lavPredict_parallel()} in lavDiag 0.1.0, is
+#'   also accepted. If \code{NULL}, it is computed once and reused internally.
 #' @param info Optional \code{\link{model_info}()} list; if \code{NULL}, it is computed.
 #'
 #' @param yhat Logical; include predicted observed values. Default \code{TRUE}.
@@ -49,11 +57,16 @@
 #' @param pr Logical; for ordinal items, include per-category probabilities.
 #'   Default \code{TRUE}.
 #'
-#' @param se_fs Logical; request factor-score SEs from \code{lavPredict_parallel()}
+#' @param se_fs Logical; request factor-score SEs from \code{factor_scores()}
 #'   for continuous-only models. Ignored when the model contains any ordinal
-#'   indicators. Default \code{TRUE}.
-#' @param vcov_type Optional \code{\link[stats]{vcov}} type passed to the continuous
-#'   branch when computing robust SEs/CIs for predictions (e.g., \code{"sandwich"}).
+#'   indicators, and when \code{data} is supplied. Default \code{TRUE}.
+#' @param vcov_type Optional \code{type} argument of \code{lavaan::vcov()} for the
+#'   covariance matrix of the parameter estimates used in the delta-method SEs/CIs
+#'   of predictions, in both the continuous and the ordinal branch. \code{NULL}
+#'   (default) calls \code{vcov(fit)}. lavaan accepts \code{"free"} and
+#'   \code{"user"}; both give the same SEs here. The kind of standard errors
+#'   (e.g., robust) is set when the model is fitted (\code{se} argument of
+#'   \code{lavaan::lavaan()}); \code{vcov(fit)} returns that matrix.
 #'
 #' @param col_layout Column layout for the augmented output; either
 #'   \code{"by_type"} (observed, \code{y*}, \code{yhat}, CI lower/upper, \code{se_yhat},
@@ -80,10 +93,10 @@
 #' @return A tibble-like \code{data.frame}. Columns appear in the following order and with the following rules:
 #' \itemize{
 #'   \item \strong{(i) Anchors first}: \code{.rid}, \code{.gid}, \code{.group} always lead the table.
-#'   \item \strong{(ii) Original lavPredict columns next}: observed indicators, factor scores, and (optionally) factor-score SEs returned by \code{\link{lavPredict_parallel}()} follow immediately after anchors.
-#'   \item \strong{(iii) FS SEs presence}: factor-score SE columns are present \emph{only} when \code{se_fs = TRUE} \emph{and} the model is continuous-only (i.e., contains no ordinal indicators).
+#'   \item \strong{(ii) Original lavPredict columns next}: observed indicators, factor scores, and (optionally) factor-score SEs returned by \code{\link{factor_scores}()} follow immediately after anchors.
+#'   \item \strong{(iii) FS SEs presence}: unless \code{data} is supplied, factor-score SE columns are present \emph{only} when \code{se_fs = TRUE} \emph{and} the model is continuous-only (i.e., contains no ordinal indicators).
 #'   \item \strong{(iv) Augmentations}: per measurement type, adds \code{y*} (for ordinal), \code{yhat}, CI lower/upper, \code{se_yhat}, residuals, and (for ordinal) per-category probabilities.
-#'   \item \strong{(v) Probability naming}: ordinal probability columns follow the pattern \code{<prefix_pr><cat><sep><item>} (e.g., \code{".pr_3__A1"}).
+#'   \item \strong{(v) Probability naming}: ordinal probability columns follow the pattern \code{<prefix_pr><cat><sep><item>} (e.g., \code{".pr_X3__A1"}), with the category value of the item (e.g. \code{".pr_X0__A1"} for an item coded from 0).
 #' }
 #' The relative order of the augmentation blocks (observed/\code{y*}/\code{yhat}/CIs/SEs/residuals/probabilities) is controlled by \code{col_layout}.
 #'
@@ -177,14 +190,14 @@ augment <- function(fit,
   ov_ord  <- info$ov_ordinal
   lats    <- info$latent_variables
 
-  # -- One-time lavPredict data (reused) ---------------------------------------
+  # -- One-time factor scores (reused by both branches) ------------------------
   if (is.null(data)) {
     request_fs_se <- isTRUE(se_fs) && length(ov_ord) == 0L
-    data <- lavPredict_parallel(
+    data <- factor_scores(
       fit,
-      return_type  = "list",
       se           = request_fs_se,
-      prefix_se_fs = prefix_se_fs
+      prefix_se_fs = prefix_se_fs,
+      info         = info
     )
   }
 
@@ -327,7 +340,8 @@ augment <- function(fit,
       prefix_ci      = prefix_ci,
       prefix_resid   = prefix_resid,
       prefix_se_yhat = prefix_se_yhat,
-      sep            = sep
+      sep            = sep,
+      vcov_type      = vcov_type
     )
     out <- .reorder_augmented_columns(out, col_layout, info,
                                       prefix_ystar, prefix_yhat, prefix_ci,
@@ -371,7 +385,8 @@ augment <- function(fit,
     prefix_ci      = prefix_ci,
     prefix_resid   = prefix_resid,
     prefix_se_yhat = prefix_se_yhat,
-    sep            = sep
+    sep            = sep,
+    vcov_type      = vcov_type
   )
 
   # Split base vs augmentation parts (unchanged)

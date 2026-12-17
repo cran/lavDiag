@@ -60,17 +60,22 @@
 }
 
 # Common model strings ---------------------------------------------------------
+# The items are listed from the strongest to the weakest loading (o3/c3 = .50,
+# o2/c2 = .40, o1/c1 = .30), so the marker item that fixes the scale of each
+# factor is the strongest one. With the weakest item as the marker, lavaan
+# 0.7.4 warned in small samples that the marker is a poor item (corrected
+# item-total correlation below its option `bad.marker.crit` = 0.1).
 .model_mixed <- '
-  F1 =~ o1 + o2 + o3    # ordinal block
-  F2 =~ c1 + c2 + c3    # continuous block
+  F1 =~ o3 + o2 + o1    # ordinal block
+  F2 =~ c3 + c2 + c1    # continuous block
 '
 
 .model_cont <- '
-  F2 =~ c1 + c2 + c3
+  F2 =~ c3 + c2 + c1
 '
 
 .model_ord <- '
-  F1 =~ o1 + o2 + o3
+  F1 =~ o3 + o2 + o1
 '
 
 # Fit builders ----------------------------------------------------------------
@@ -120,5 +125,97 @@
     estimator        = estimator,
     parameterization = parameterization,
     meanstructure    = TRUE
+  )
+}
+
+# Binary indicators -------------------------------------------------------------
+# One factor with six binary items b1-b6 (y* = lambda * eta + e cut at 0, as in
+# psych::sim.congeneric(cuts = 0)), coded 0/1. Six items give 2^6 response
+# patterns, i.e. enough distinct factor scores for the default GAM basis of
+# item_data() (k = 10). With groups = TRUE, rows alternate between groups 1, 2.
+.make_bin_data <- function(n = 500, load = seq(0.4, 0.9, by = 0.1),
+                           groups = FALSE, seed = 2025) {
+  set.seed(seed)
+  eta <- stats::rnorm(n)
+  d <- as.data.frame(lapply(load, function(l) {
+    as.integer(l * eta + stats::rnorm(n, sd = sqrt(1 - l^2)) > 0)
+  }))
+  names(d) <- paste0("b", seq_along(load))
+  if (isTRUE(groups)) d$group <- factor(rep(1:2, length.out = n))
+  d
+}
+
+#' Mixed indicators of one factor for testing logistic and continuous GAMs
+#'
+#' The continuous items keep the factor scores from separating the binary
+#' responses, even with just three binary items.
+#' @keywords internal
+#' @noRd
+.fit_binary_mixed <- function() {
+  set.seed(2025)
+  eta <- stats::rnorm(300)
+  d <- as.data.frame(lapply(seq(0.3, 0.8, by = 0.1), function(lambda) {
+    lambda * eta + stats::rnorm(length(eta), sd = sqrt(1 - lambda^2))
+  }))
+  names(d) <- c("o1", "o2", "o3", "c1", "c2", "c3")
+  ord <- c("o1", "o2", "o3")
+  d[ord] <- lapply(d[ord], function(x) 1L + (x > 0))
+  lavaan::cfa("F1 =~ c3 + c2 + c1 + o3 + o2 + o1", data = d, ordered = ord)
+}
+
+.model_bin <- '
+  F =~ b1 + b2 + b3 + b4 + b5 + b6
+'
+
+# ordered = TRUE: WLSMV with ordinal items; FALSE: the 0/1 items as continuous.
+.fit_bin <- function(n = 500, ordered = TRUE, groups = FALSE) {
+  d <- .make_bin_data(n = n, groups = groups)
+  lavaan::cfa(
+    .model_bin,
+    data          = d,
+    ordered       = if (isTRUE(ordered)) paste0("b", 1:6) else NULL,
+    group         = if (isTRUE(groups)) "group" else NULL,
+    meanstructure = TRUE
+  )
+}
+
+# Real data for value tests of the ordinal branch -----------------------------
+# Holzinger & Swineford (1939) data shipped with lavaan, with the items in
+# `ordinal` (default x1-x9) cut at their tertiles into three ordered categories
+# coded first, first + 1, first + 2 (default 1, 2, 3; first = 0 gives 0, 1, 2).
+# Items not in `ordinal` keep their continuous values.
+.hs_ord <- function(first = 1L, ordinal = paste0("x", 1:9)) {
+  d <- lavaan::HolzingerSwineford1939
+  for (v in ordinal) {
+    br <- unique(stats::quantile(d[[v]], probs = c(0, 1/3, 2/3, 1)))
+    d[[v]] <- as.integer(cut(d[[v]], breaks = br, include.lowest = TRUE)) + as.integer(first) - 1L
+  }
+  d
+}
+
+.model_hs_ord <- '
+  visual  =~ x1 + x2 + x3
+  textual =~ x4 + x5 + x6
+  speed   =~ x7 + x8 + x9
+'
+
+# WLSMV fit of `model` to .hs_ord(first, ordinal); the items of `ordinal` in the
+# model are ordinal (all x1-x9 by default), the others continuous. first = 0L
+# gives items coded 0, 1, 2 (lavaan stores them as 1, 2, 3).
+.fit_hs_ord <- function(model = .model_hs_ord, parameterization = "delta",
+                        group = NULL, group.equal = "", std.lv = FALSE,
+                        first = 1L, ordinal = paste0("x", 1:9)) {
+  d   <- .hs_ord(first = first, ordinal = ordinal)
+  ov  <- lavaan::lavNames(lavaan::lavaanify(model), "ov")
+  ord <- intersect(ordinal, ov)
+  lavaan::cfa(
+    model,
+    data             = d,
+    ordered          = ord,
+    estimator        = "WLSMV",
+    parameterization = parameterization,
+    group            = group,
+    group.equal      = group.equal,
+    std.lv           = std.lv
   )
 }

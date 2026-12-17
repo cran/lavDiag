@@ -57,31 +57,19 @@
   # -- Factor scores + observed vars (one pass, optional FS SEs) --------------
   request_fs_se <- isTRUE(se_fs) && length(ov_ord) == 0L
   if (is.null(data)) {
-    data <- lavPredict_parallel(
+    data <- factor_scores(
       fit,
-      return_type  = "list",
       se           = request_fs_se,
-      prefix_se_fs = prefix_se_fs
+      prefix_se_fs = prefix_se_fs,
+      info         = info
     )
   }
-  fs_list <- if (is.data.frame(data)) list(data) else data
-  if (length(fs_list) != n_groups) {
-    stop("lavPredict returned ", length(fs_list), " group table(s), expected ", n_groups, ".", call. = FALSE)
-  }
+  # One table per group in model order, without the anchor columns
+  fs_groups <- .fs_group_list(data, info)
+  fs_list   <- fs_groups$tables
+  rid_list  <- fs_groups$rid
 
-  if (!is.null(names(fs_list))) {
-    m <- match(group_labels, names(fs_list))
-    if (anyNA(m)) {
-      warning("Some `group_labels` not found in lavPredict output; keeping index order.")
-    } else {
-      fs_list <- fs_list[m]
-    }
-  } else {
-    # Help downstream code by naming the groups canonically
-    names(fs_list) <- group_labels
-  }
-
-  # -- case.idx for .rid -------------------------------------------------------
+  # -- case.idx for .rid (when `data` has none) --------------------------------
   case_idx <- tryCatch(lavaan::lavInspect(fit, "case.idx"), error = function(e) NULL)
 
   # -- Measurement parameters --------------------------------------------------
@@ -96,8 +84,11 @@
   if (need_dm_glob) {
     V <- tryCatch({
       if (is.null(vcov_type)) lavaan::vcov(fit) else lavaan::vcov(fit, type = vcov_type)
-    }, error = function(e) NULL)
-    if (is.null(V)) stop("vcov(fit) is not available; cannot compute delta-method for yhat.", call. = FALSE)
+    }, error = function(e) {
+      stop("vcov(fit", if (is.character(vcov_type)) paste0(", type = '", vcov_type[1L], "'"),
+           ") failed, so the delta-method SEs of yhat cannot be computed: ",
+           conditionMessage(e), call. = FALSE)
+    })
     PT          <- lavaan::parTable(fit)
     single_grp  <- (n_groups == 1L)
     zcrit       <- if (isTRUE(ci)) stats::qnorm((1 + level) / 2) else NA_real_
@@ -123,7 +114,10 @@
     fs_g <- fs_list[[g]]
 
     # Build .rid, .gid, .group
-    rid_g <- tryCatch({ if (is.list(case_idx)) case_idx[[g]] else case_idx }, error = function(e) NULL)
+    rid_g <- rid_list[[g]]
+    if (is.null(rid_g)) {
+      rid_g <- tryCatch({ if (is.list(case_idx)) case_idx[[g]] else case_idx }, error = function(e) NULL)
+    }
     if (is.null(rid_g) || length(rid_g) != nrow(fs_g)) rid_g <- seq_len(nrow(fs_g))
     base_g <- cbind(
       .rid   = rid_g,
